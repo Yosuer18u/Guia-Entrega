@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -22,9 +22,24 @@ export class UsersService {
   }
 
   async create(data: CreateUserDto): Promise<User> {
-    return await this.prisma.user.create({
-      data,
+    // Prevent duplicate emails
+    const existing = await this.prisma.user.findUnique({
+      where: { email: data.email },
     });
+    if (existing) {
+      throw new ConflictException('Email already in use');
+    }
+
+    try {
+      return await this.prisma.user.create({ data });
+    } catch (error: any) {
+      console.error('Prisma create user error:', error);
+      // If Prisma reports a unique constraint violation for some reason, convert it to a Conflict
+      if (error?.code === 'P2002') {
+        throw new ConflictException('Unique constraint failed');
+      }
+      throw error;
+    }
   }
 
   async update(id: number, data: UpdateUserDto): Promise<User> {
